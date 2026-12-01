@@ -373,7 +373,9 @@ def main() -> None:
             transport="streamable-http",
             host=host,
             port=port,
+            streamable_http_path="/mcp",
             stateless_http=True,
+            json_response=True,
         )
         return
     raise SystemExit("MCP_TRANSPORT must be 'stdio' or 'streamable-http'")
