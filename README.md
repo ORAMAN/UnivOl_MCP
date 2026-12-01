@@ -58,7 +58,9 @@ MCP-сервер для локальных AI-приложений и модел
 http://127.0.0.1:8765/mcp
 ```
 
-Не добавляй к адресу `/sse`, `/mcp/sse` или `/messages/`. Такие адреса относятся к устаревшему HTTP+SSE транспорту и не поддерживаются этим сервером. Если клиент показывает сообщение `Legacy MCP SSE endpoints are not supported`, проверь тип подключения и URL: выбери Streamable HTTP и укажи адрес с окончанием `/mcp`.
+Не добавляй к адресу `/sse`, `/mcp/sse` или `/messages/`. Такие адреса относятся к устаревшему HTTP+SSE транспорту и не поддерживаются этим сервером.
+
+**Важно для Page Assist:** Chrome-расширение отправляет запросы с Origin `chrome-extension://jfgfiigpkhlkbnfnbobbkinehhfdhndo`. MCP SDK при работе на localhost включает защиту от DNS-rebinding и без явного разрешения отклоняет такой Origin (HTTP 403). Page Assist может показать это как `Legacy MCP SSE endpoints are not supported`, хотя путь `/mcp` и транспорт указаны верно. В этом проекте официальный Origin Page Assist уже добавлен в узкий allowlist, а проверка Host и защита от DNS-rebinding остаются включёнными. Если используешь другую сборку расширения или другой браузер, укажи его точный Origin в `MCP_ALLOWED_ORIGINS`.
 
 HTTP-режим запускается с `transport="streamable-http"`, путём `/mcp`, без сохранения сессий (`stateless_http=True`) и с JSON-ответами на POST-запросы (`json_response=True`). Это по-прежнему Streamable HTTP, а не legacy SSE.
 
@@ -68,9 +70,10 @@ HTTP-режим запускается с `transport="streamable-http"`, пут�
 
 1. Открой `start_http.bat`.
 2. Измени `MCP_HOST=127.0.0.1` на `MCP_HOST=0.0.0.0`.
-3. Перезапусти сервер.
-4. Подключайся к `http://IP_КОМПЬЮТЕРА:8765/mcp`.
-5. Разреши входящее TCP-подключение к порту 8765 только из доверенной локальной сети.
+3. Добавь IP компьютера в `MCP_ALLOWED_HOSTS`, например `192.168.1.50:*` (сохрани localhost-значения).
+4. Перезапусти сервер.
+5. Подключайся к `http://IP_КОМПЬЮТЕРА:8765/mcp`.
+6. Разреши входящее TCP-подключение к порту 8765 только из доверенной локальной сети.
 
 Не публикуй сервер напрямую в интернет: в стандартной конфигурации аутентификация не включена. Для удалённого доступа используй VPN или защищённый reverse proxy с аутентификацией и TLS.
 
@@ -109,6 +112,8 @@ HTTP-режим запускается с `transport="streamable-http"`, пут�
 | `MCP_TRANSPORT` | `streamable-http` | `streamable-http` или `stdio` |
 | `MCP_HOST` | `127.0.0.1` | Адрес прослушивания HTTP-сервера |
 | `MCP_PORT` | `8765` | TCP-порт HTTP-сервера |
+| `MCP_ALLOWED_HOSTS` | `127.0.0.1:*,localhost:*,[::1]:*` | Разрешённые значения HTTP Host (через запятую) |
+| `MCP_ALLOWED_ORIGINS` | Origin Page Assist | Разрешённые браузерные Origin (через запятую) |
 | `WEB_SEARCH_REGION` | `ru-ru` | Регион поисковой выдачи, например `us-en` |
 | `MCP_LOG_LEVEL` | `INFO` | Уровень журналирования |
 
