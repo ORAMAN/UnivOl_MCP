@@ -6,10 +6,10 @@ import pytest
 
 from web_search_mcp.server import (
     PAGE_ASSIST_CHROME_ORIGIN,
-    _transport_security_settings,
     _bounded_int,
     _check_public_url,
     _normalise_results,
+    _transport_security_settings,
     _validate_site,
 )
 
