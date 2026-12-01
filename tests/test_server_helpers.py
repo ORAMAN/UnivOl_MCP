@@ -5,6 +5,8 @@ import socket
 import pytest
 
 from web_search_mcp.server import (
+    PAGE_ASSIST_CHROME_ORIGIN,
+    _transport_security_settings,
     _bounded_int,
     _check_public_url,
     _normalise_results,
@@ -76,4 +78,25 @@ def test_search_results_are_normalised() -> None:
     assert rows == [
         {"title": "Example", "url": "https://example.com", "snippet": "Snippet"},
         {"title": "", "url": "https://example.org", "snippet": ""},
+    ]
+
+
+def test_transport_security_allows_page_assist_origin_by_default() -> None:
+    settings = _transport_security_settings()
+    assert settings.enable_dns_rebinding_protection is True
+    assert "127.0.0.1:*" in settings.allowed_hosts
+    assert PAGE_ASSIST_CHROME_ORIGIN in settings.allowed_origins
+
+
+def test_transport_security_allowlists_are_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "127.0.0.1:*,192.168.1.180:*")
+    monkeypatch.setenv(
+        "MCP_ALLOWED_ORIGINS",
+        "chrome-extension://customextensionid,http://localhost:8765",
+    )
+    settings = _transport_security_settings()
+    assert settings.allowed_hosts == ["127.0.0.1:*", "192.168.1.180:*"]
+    assert settings.allowed_origins == [
+        "chrome-extension://customextensionid",
+        "http://localhost:8765",
     ]
