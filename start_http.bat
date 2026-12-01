@@ -13,12 +13,16 @@ if not exist ".venv\Scripts\python.exe" (
 set "MCP_TRANSPORT=streamable-http"
 set "MCP_HOST=127.0.0.1"
 set "MCP_PORT=8765"
+REM Разрешаем только localhost Host и официальный origin Page Assist.
+set "MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,[::1]:*"
+set "MCP_ALLOWED_ORIGINS=chrome-extension://jfgfiigpkhlkbnfnbobbkinehhfdhndo"
 set "WEB_SEARCH_REGION=ru-ru"
 set "MCP_LOG_LEVEL=INFO"
 
 echo.
 echo WEB_Search_MCP запускается...
 echo MCP endpoint: http://%MCP_HOST%:%MCP_PORT%/mcp
+echo Allowed browser origin: Page Assist Chrome extension
 echo Для доступа из сети измени MCP_HOST на 0.0.0.0 и настрой firewall.
 echo Для остановки нажми Ctrl+C.
 echo.
