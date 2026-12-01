@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "ruff>=0.8.0"]
+dev = ["mcp[cli]>=2.0.0,<3.0.0", "pytest>=8.0.0", "ruff>=0.8.0"]
 
 [project.scripts]
 web-search-mcp = "web_search_mcp.server:main"
