@@ -245,14 +245,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='
 if errorlevel 1 (
     echo [ERROR] Не удалось скачать установщик Git for Windows.
     exit /b 1)
-start /wait "" "$GIT_INSTALLER%" /VERYSILENT /NORESTART /NOCANCEL /SP- /CLOSEAPPLICATIONS
+start /wait "" "%GIT_INSTALLER%" /VERYSILENT /NORESTART /NOCANCEL /SP- /CLOSEAPPLICATIONS
 del /q "%GIT_INSTALLER%" >nul 2>&1
 call :locate_git
 if not errorlevel 1 goto :git_ready
-echo [ERROR] Git не после найден.
+echo [ERROR] Git не найден после установки.
 exit /b 1
 
-git_ready
+:git_ready
 echo [INFO] Git доступен: "!GIT_EXE!"
 "!GIT_EXE!" --version
 exit /b 0
