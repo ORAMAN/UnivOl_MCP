@@ -178,37 +178,237 @@ def _download_page(url: str) -> tuple[str, str, str]:
     raise ValueError("Could not download the page")
 
 
-def _extract_page(url: str, max_chars: int = 18_000) -> dict[str, Any]:
-    html, final_url, content_type = _download_page(url)
-    if "text/plain" in content_type and "html" not in content_type:
-        title, published, content = final_url, None, html
+def _extract_html_content(html: str, final_url: str) -> tuple[str, str | None, str]:
+    """Extract page metadata and readable text from an HTML document."""
+    metadata = trafilatura.extract_metadata(html, default_url=final_url)
+    title = getattr(metadata, "title", None) or final_url
+    published = getattr(metadata, "date", None) if metadata else None
+    content = trafilatura.extract(
+        html,
+        url=final_url,
+        output_format="markdown",
+        include_links=True,
+        include_tables=True,
+    ) or trafilatura.html2txt(html) or ""
+    return title, published, content.strip()
+
+
+def _looks_like_javascript_shell(html: str, content: str) -> bool:
+    """Detect common SPA shells that have not rendered their client-side content yet."""
+    if len(content.strip()) >= 180:
+        return False
+    source = html.lower()
+    app_markers = (
+        'id="root"',
+        "id='root'",
+        'id="app"',
+        "id='app'",
+        "__next",
+        "__nuxt",
+        "data-reactroot",
+        "ng-version",
+        "enable javascript",
+        "javascript is required",
+        "включите javascript",
+    )
+    has_app_marker = any(marker in source for marker in app_markers)
+    has_external_script = bool(re.search(r"<script\\b[^>]+src\\s*=", source))
+    return has_app_marker and (has_external_script or len(content.strip()) < 40)
+
+
+def _page_restriction(html: str, final_url: str, content: str) -> str | None:
+    """Return a user-facing restriction code for CAPTCHA or sign-in pages."""
+    source = f"{final_url}\n{html[:MAX_PAGE_BYTES]}".lower()
+    captcha_markers = (
+        "g-recaptcha",
+        "hcaptcha",
+        "cf-chl-captcha",
+        "captcha challenge",
+        "verify you are human",
+        "prove you are human",
+        "подтвердите, что вы не робот",
+        "проверка на робота",
+    )
+    if any(marker in source for marker in captcha_markers) and len(content.strip()) < 500:
+        return "CAPTCHA_REQUIRED"
+
+    path = urlsplit(final_url).path.lower()
+    auth_path = any(part in path for part in ("/login", "/signin", "/sign-in", "/auth"))
+    password_form = bool(re.search(
+        r"<input[^>]+type\\s*=\\s*['\\\"]?password", html, flags=re.IGNORECASE
+    ))
+    auth_words = ("sign in", "log in", "войти", "авторизация", "вход в аккаунт")
+    if len(content.strip()) < 300 and (auth_path or (password_form and any(
+        word in source for word in auth_words
+    ))):
+        return "AUTH_REQUIRED"
+    return None
+
+
+def _render_page_with_playwright(url: str) -> tuple[str, str, str, str, int | None]:
+    """Render a public page in Chromium while validating every browser request."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Для JavaScript-рендеринга установи браузерную зависимость: "
+            'pip install -e ".[browser]" && python -m playwright install chromium'
+        ) from exc
+
+    target = _check_public_url(url)
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(headless=True)
+        except Exception as exc:
+            raise RuntimeError(
+                "Не удалось запустить Chromium. Выполни: "
+                "python -m playwright install chromium"
+            ) from exc
+
+        try:
+            context = browser.new_context(
+                user_agent=USER_AGENT,
+                locale="ru-RU",
+                service_workers="block",
+                accept_downloads=False,
+            )
+
+            def guard_request(route: Any) -> None:
+                request_url = route.request.url
+                if request_url.startswith(("data:", "blob:", "about:")):
+                    route.continue_()
+                    return
+                try:
+                    _check_public_url(request_url)
+                except Exception:
+                    log.warning("Blocked unsafe browser request: %s", request_url)
+                    route.abort()
+                    return
+                route.continue_()
+
+            context.route("**/*", guard_request)
+            page = context.new_page()
+            response = page.goto(
+                target,
+                wait_until="domcontentloaded",
+                timeout=30_000,
+            )
+            try:
+                page.wait_for_load_state("networkidle", timeout=7_000)
+            except Exception:
+                # Long polling and analytics should not prevent extraction.
+                pass
+            try:
+                body_text = page.locator("body").inner_text(timeout=5_000)
+            except Exception:
+                body_text = ""
+            html = page.content()
+            if len(html.encode("utf-8", errors="replace")) > MAX_PAGE_BYTES:
+                raise ValueError("Rendered page exceeds the 3 MiB processing limit")
+            status = response.status if response is not None else None
+            return html, page.url, page.title(), body_text, status
+        finally:
+            browser.close()
+
+
+def _extract_page(
+    url: str,
+    max_chars: int = 18_000,
+    render_js: bool = True,
+) -> dict[str, Any]:
+    """Read a page with HTTP first and Chromium fallback for JavaScript-driven sites."""
+    final_url = _check_public_url(url)
+    render_mode = "http"
+    http_status: int | None = None
+
+    try:
+        html, final_url, content_type = _download_page(final_url)
+    except httpx.HTTPStatusError as exc:
+        # Some sites return an anti-bot response to lightweight HTTP clients,
+        # while their ordinary public page can still be rendered in a browser.
+        if not render_js or exc.response.status_code not in {403, 429, 503}:
+            raise
+        html, final_url, browser_title, body_text, http_status = (
+            _render_page_with_playwright(final_url)
+        )
+        content_type = "text/html"
+        render_mode = "playwright"
     else:
-        metadata = trafilatura.extract_metadata(html, default_url=final_url)
-        title = getattr(metadata, "title", None) or final_url
-        published = getattr(metadata, "date", None) if metadata else None
-        content = trafilatura.extract(
-            html,
-            url=final_url,
-            output_format="markdown",
-            include_links=True,
-            include_tables=True,
-        ) or trafilatura.html2txt(html) or ""
+        browser_title = ""
+        body_text = ""
+        if "text/plain" in content_type and "html" not in content_type:
+            title, published, content = final_url, None, html.strip()
+        else:
+            title, published, content = _extract_html_content(html, final_url)
+
+        needs_browser = (
+            render_js
+            and "text/plain" not in content_type
+            and (not content or _looks_like_javascript_shell(html, content))
+        )
+        if needs_browser:
+            restriction = _page_restriction(html, final_url, content)
+            if restriction:
+                message = (
+                    "Сайт запросил CAPTCHA; автоматическое прохождение CAPTCHA "
+                    "не выполняется."
+                    if restriction == "CAPTCHA_REQUIRED"
+                    else "Страница требует авторизации. Используй официальный API "
+                    "или доступ, предоставленный владельцем сайта."
+                )
+                raise ValueError(f"{restriction}: {message}")
+            html, final_url, browser_title, body_text, http_status = (
+                _render_page_with_playwright(final_url)
+            )
+            content_type = "text/html"
+            render_mode = "playwright"
+
+    if render_mode == "playwright":
+        title, published, content = _extract_html_content(html, final_url)
+        if not content.strip():
+            content = body_text.strip()
+        if not title or title == final_url:
+            title = browser_title or final_url
+    elif "text/plain" not in content_type:
+        title, published, content = _extract_html_content(html, final_url)
 
     content = content.strip()
+    restriction = _page_restriction(html, final_url, content)
+    if restriction:
+        message = (
+            "Сайт запросил CAPTCHA; автоматическое прохождение CAPTCHA "
+            "не выполняется."
+            if restriction == "CAPTCHA_REQUIRED"
+            else "Страница требует авторизации. Используй официальный API "
+            "или доступ, предоставленный владельцем сайта."
+        )
+        raise ValueError(f"{restriction}: {message}")
     if not content:
-        raise ValueError("No readable text found; the site may require JavaScript or CAPTCHA")
+        if render_js:
+            raise ValueError(
+                "No readable text found after JavaScript rendering; "
+                "the page may require CAPTCHA, sign-in, or unsupported browser features"
+            )
+        raise ValueError(
+            "No readable text found; enable render_js or the site may require CAPTCHA"
+        )
+
     limit = _bounded_int(max_chars, minimum=1_000, maximum=40_000, name="max_chars")
     truncated = len(content) > limit
     if truncated:
         content = content[:limit].rstrip() + "\n\n[Content truncated]"
-    return {
+    result: dict[str, Any] = {
         "title": title,
         "url": final_url,
         "published": published,
         "content_type": content_type,
+        "render_mode": render_mode,
         "content": content,
         "truncated": truncated,
     }
+    if http_status is not None:
+        result["http_status"] = http_status
+    return result
 
 
 def _normalise_results(items: Iterable[dict[str, Any]] | None) -> list[dict[str, str]]:
@@ -283,24 +483,34 @@ def web_search(
 
 
 @mcp.tool()
-def web_fetch(url: str, max_chars: int = 18_000) -> str:
-    """Fetch a public web page and extract readable text as Markdown."""
+def web_fetch(
+    url: str,
+    max_chars: int = 18_000,
+    render_js: bool = True,
+) -> str:
+    """Fetch a public page; use headless Chromium if JavaScript is needed.
+
+    Set render_js=False to disable browser fallback and use the lightweight HTTP reader only.
+    """
     try:
-        return _json(_extract_page(url, max_chars=max_chars))
+        return _json(_extract_page(url, max_chars=max_chars, render_js=render_js))
     except Exception as exc:
         return _error(exc)
 
 
 @mcp.tool()
-def web_open_url(url: str, max_chars: int = 18_000) -> str:
-    """Open a specific public URL directly, without requiring a search result.
+def web_open_url(
+    url: str,
+    max_chars: int = 18_000,
+    render_js: bool = True,
+) -> str:
+    """Open a public URL directly, rendering JavaScript pages in Chromium by default.
 
-    Use this for URLs supplied by the user or links found on a previously read page.
-    Pass an absolute http:// or https:// URL. The returned record includes the final
-    URL after redirects and the page text extracted as Markdown.
+    Set render_js=False to use HTTP-only extraction. CAPTCHA and sign-in barriers
+    are reported and are not automatically bypassed.
     """
     try:
-        return _json(_extract_page(url, max_chars=max_chars))
+        return _json(_extract_page(url, max_chars=max_chars, render_js=render_js))
     except Exception as exc:
         return _error(exc)
 
@@ -312,8 +522,9 @@ def web_search_and_read(
     pages_to_read: int = 3,
     region: str = DEFAULT_REGION,
     site: str = "",
+    render_js: bool = True,
 ) -> str:
-    """Search and automatically read the top matching public pages."""
+    """Search and read matching pages; render JavaScript-driven pages in Chromium by default."""
     try:
         results = _search_text(
             query, max_results=max_results, region=region, site=site or None
@@ -329,7 +540,9 @@ def web_search_and_read(
                 "snippet": item["snippet"],
             }
             try:
-                record["page"] = _extract_page(item["url"], max_chars=7_000)
+                record["page"] = _extract_page(
+                    item["url"], max_chars=7_000, render_js=render_js
+                )
             except Exception as exc:
                 record["fetch_error"] = f"{type(exc).__name__}: {exc}"
             pages.append(record)
@@ -341,15 +554,19 @@ def web_search_and_read(
 
 
 @mcp.tool()
-def web_fetch_many(urls: list[str], max_chars: int = 12_000) -> str:
-    """Read up to five public URLs and return their extracted page contents."""
+def web_fetch_many(
+    urls: list[str],
+    max_chars: int = 12_000,
+    render_js: bool = True,
+) -> str:
+    """Read up to five public URLs, using Chromium when client-side JavaScript is required."""
     try:
         if not urls or len(urls) > 5:
             raise ValueError("Provide between 1 and 5 URLs")
         pages = []
         for url in urls:
             try:
-                pages.append(_extract_page(url, max_chars=max_chars))
+                pages.append(_extract_page(url, max_chars=max_chars, render_js=render_js))
             except Exception as exc:
                 pages.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
         return _json({"count": len(pages), "pages": pages})
