@@ -252,7 +252,7 @@ def _render_page_with_playwright(url: str) -> tuple[str, str, str, str, int | No
     except ImportError as exc:
         raise RuntimeError(
             "Для JavaScript-рендеринга установи браузерную зависимость: "
-            'pip install -e ".[browser]" && python -m playwright install chromium'
+            'pip install -e . && python -m playwright install chromium'
         ) from exc
 
     target = _check_public_url(url)
