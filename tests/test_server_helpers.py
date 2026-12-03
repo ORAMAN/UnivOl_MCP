@@ -10,8 +10,8 @@ from web_search_mcp.server import (
     _bounded_int,
     _check_public_url,
     _normalise_results,
-    _page_restriction,
     _looks_like_javascript_shell,
+    _page_restriction,
     _transport_security_settings,
     _validate_site,
 )
