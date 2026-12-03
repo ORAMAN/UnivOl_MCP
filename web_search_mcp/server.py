@@ -212,8 +212,7 @@ def _looks_like_javascript_shell(html: str, content: str) -> bool:
         "включите javascript",
     )
     has_app_marker = any(marker in source for marker in app_markers)
-    has_external_script = bool(re.search(r"<script\b[^>]+src\s*=", source))
-    return has_app_marker and (has_external_script or len(content.strip()) < 40)
+    return has_app_marker
 
 
 def _page_restriction(html: str, final_url: str, content: str) -> str | None:
@@ -238,9 +237,9 @@ def _page_restriction(html: str, final_url: str, content: str) -> str | None:
         r'<input[^>]+type\s*=\s*["]?password', html, flags=re.IGNORECASE
     ))
     auth_words = ("sign in", "log in", "войти", "авторизация", "вход в аккаунт")
-    if len(content.strip()) < 300 and (auth_path or (password_form and any(
-        word in source for word in auth_words
-    ))):
+    if (auth_path and len(content.strip()) < 1_200) or (
+        password_form and any(word in source for word in auth_words)
+    ):
         return "AUTH_REQUIRED"
     return None
 
