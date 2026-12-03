@@ -212,7 +212,7 @@ def _looks_like_javascript_shell(html: str, content: str) -> bool:
         "включите javascript",
     )
     has_app_marker = any(marker in source for marker in app_markers)
-    has_external_script = bool(re.search(r"<script\\b[^>]+src\\s*=", source))
+    has_external_script = bool(re.search(r"<script\b[^>]+src\s*=", source))
     return has_app_marker and (has_external_script or len(content.strip()) < 40)
 
 
@@ -235,7 +235,7 @@ def _page_restriction(html: str, final_url: str, content: str) -> str | None:
     path = urlsplit(final_url).path.lower()
     auth_path = any(part in path for part in ("/login", "/signin", "/sign-in", "/auth"))
     password_form = bool(re.search(
-        r"<input[^>]+type\\s*=\\s*['\\\"]?password", html, flags=re.IGNORECASE
+        r'<input[^>]+type\s*=\s*["]?password', html, flags=re.IGNORECASE
     ))
     auth_words = ("sign in", "log in", "войти", "авторизация", "вход в аккаунт")
     if len(content.strip()) < 300 and (auth_path or (password_form and any(
