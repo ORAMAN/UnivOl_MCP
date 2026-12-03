@@ -69,6 +69,14 @@ echo [STEP] Установка пакета в editable-режиме...
 ".venv\Scripts\python.exe" -m pip install --no-deps -e .
 if errorlevel 1 goto :error
 
+echo [STEP] Загрузка Chromium для JavaScript-рендеринга...
+".venv\Scripts\python.exe" -m playwright install chromium
+if errorlevel 1 (
+    echo [ERROR] Не удалось установить Chromium для JavaScript-рендеринга.
+    echo Проверь доступ к интернету и повтори запуск install.bat.
+    goto :error
+)
+
 echo.
 echo [OK] Установка завершена.
 echo [NEXT] Для HTTP MCP-сервера запусти start_http.bat.
