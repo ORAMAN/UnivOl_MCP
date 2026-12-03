@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title WEB Search MCP - Streamable HTTP
+title WEB Search MCP - Streamable HTTP (LAN)
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
@@ -10,21 +10,33 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
+REM Слушаем все интерфейсы, чтобы сервер был доступен другим устройствам LAN.
+REM Host allowlist ограничен LAN IP этого компьютера и localhost.
 set "MCP_TRANSPORT=streamable-http"
-set "MCP_HOST=127.0.0.1"
+set "MCP_HOST=0.0.0.0"
 set "MCP_PORT=8765"
-REM Разрешаем только localhost Host и официальный origin Page Assist.
-set "MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,[::1]:*"
+set "MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,[::1]:*,192.168.1.140:*"
 set "MCP_ALLOWED_ORIGINS=chrome-extension://jfgfiigpkhlkbnfnbobbkinehhfdhndo"
 set "WEB_SEARCH_REGION=ru-ru"
 set "MCP_LOG_LEVEL=INFO"
 
 echo.
-echo WEB_Search_MCP запускается...
-echo MCP endpoint: http://%MCP_HOST%:%MCP_PORT%/mcp
-echo Allowed browser origin: Page Assist Chrome extension
-echo Для доступа из сети измени MCP_HOST на 0.0.0.0 и настрой firewall.
+echo ============================================================
+echo WEB_Search_MCP - Streamable HTTP
+echo ============================================================
+echo Listen address: 0.0.0.0:%MCP_PORT%
+echo LAN MCP endpoint: http://192.168.1.140:%MCP_PORT%/mcp
+echo Local endpoint:   http://127.0.0.1:%MCP_PORT%/mcp
+echo Allowed Host:     192.168.1.140:*
+echo.
+echo ВАЖНО:
+echo 1. Для первого запуска выполни firewall_add_rule.bat от имени администратора.
+echo 2. IP 192.168.1.140 должен быть назначен этому компьютеру.
+echo 3. Если IP изменился, исправь MCP_ALLOWED_HOSTS в этом BAT-файле.
+echo 4. Не публикуй сервер напрямую в интернет.
+echo.
 echo Для остановки нажми Ctrl+C.
+echo ============================================================
 echo.
 ".venv\Scripts\python.exe" -m web_search_mcp
 set "RC=%ERRORLEVEL%"
