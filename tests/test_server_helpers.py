@@ -9,6 +9,8 @@ from web_search_mcp import server as server_module
 from web_search_mcp.media_proxy import (
     _extract_video_frames,
     _format_exception,
+    _media_max_sse_event_size,
+    _media_streamable_http_options,
     _serialise_result,
     _validate_media_path,
 )
@@ -286,4 +288,76 @@ def test_media_proxy_reports_nested_connection_errors() -> None:
 
     assert "ExceptionGroup" in formatted
     assert "OSError: All connection attempts failed" in formatted
+
+
+def test_media_sse_event_size_defaults_to_bounded_64_mib(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MEDIA_MAX_SSE_EVENT_SIZE", raising=False)
+
+    assert _media_max_sse_event_size() == 64 * 1024 * 1024
+
+
+@pytest.mark.parametrize("value", ["invalid", "1024", "9999999999"])
+def test_media_sse_event_size_rejects_invalid_or_unbounded_values(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+) -> None:
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", value)
+
+    assert _media_max_sse_event_size() == 64 * 1024 * 1024
+
+
+def test_media_streamable_http_options_are_enabled_only_for_sdk_v2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", True)
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", str(32 * 1024 * 1024))
+    assert _media_streamable_http_options() == {
+        "max_sse_event_size": 32 * 1024 * 1024
+    }
+
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", False)
+    assert _media_streamable_http_options() == {}
+
+
+def test_media_proxy_passes_event_size_limit_to_streamable_http_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    captured: dict = {}
+
+    @asynccontextmanager
+    async def fake_http_client(**kwargs):
+        captured.update(kwargs)
+        yield (object(), object())
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def initialize(self):
+            return None
+
+        async def call_tool(self, tool_name, arguments):
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="backend ready")],
+                structuredContent=None,
+                isError=False,
+            )
+
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", True)
+    monkeypatch.setattr(media_proxy, "_http_client", fake_http_client)
+    monkeypatch.setattr(media_proxy, "ClientSession", FakeSession)
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", str(64 * 1024 * 1024))
+
+    result = asyncio.run(media_proxy.call_media_tool("check_setup", {}))
+
+    assert captured["url"] == "http://127.0.0.1:3100/mcp"
+    assert captured["max_sse_event_size"] == 64 * 1024 * 1024
+    assert '"text": "backend ready"' in result
 
