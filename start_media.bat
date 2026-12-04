@@ -30,7 +30,14 @@ if errorlevel 1 (
 )
 
 set "WHISPER_MODELS_DIR=%~dp0media_server\models"
-if exist "%~dp0tools\whisper\whisper-cli.exe" (
+if defined WHISPER_BINARY_PATH (
+    if not exist "%WHISPER_BINARY_PATH%" (
+        echo [ERROR] WHISPER_BINARY_PATH указывает на несуществующий файл:
+        echo %WHISPER_BINARY_PATH%
+        pause
+        exit /b 1
+    )
+) else if exist "%~dp0tools\whisper\whisper-cli.exe" (
     set "WHISPER_BINARY_PATH=%~dp0tools\whisper\whisper-cli.exe"
 ) else (
     where whisper-cli >nul 2>&1
