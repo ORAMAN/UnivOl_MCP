@@ -65,6 +65,36 @@ def _serialise_result(result: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _media_max_sse_event_size() -> int:
+    """Return a bounded SSE event limit for the trusted local media backend."""
+    default = 64 * 1024 * 1024
+    raw = os.getenv("MEDIA_MAX_SSE_EVENT_SIZE", str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        log.warning("Invalid MEDIA_MAX_SSE_EVENT_SIZE=%r; using %d bytes", raw, default)
+        return default
+
+    minimum = 1024 * 1024
+    maximum = 256 * 1024 * 1024
+    if not minimum <= value <= maximum:
+        log.warning(
+            "MEDIA_MAX_SSE_EVENT_SIZE must be between %d and %d bytes; using %d",
+            minimum,
+            maximum,
+            default,
+        )
+        return default
+    return value
+
+
+def _media_streamable_http_options() -> dict[str, int]:
+    """Raise the per-event limit only for the local media Streamable HTTP client."""
+    if _MCP_SDK_V2:
+        return {"max_sse_event_size": _media_max_sse_event_size()}
+    return {}
+
+
 def _format_exception(exc: Exception) -> str:
     """Include leaf exceptions hidden inside AnyIO/asyncio ExceptionGroup."""
     nested = getattr(exc, "exceptions", None)
@@ -153,7 +183,11 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
                 headers=headers,
                 timeout=httpx2.Timeout(30, read=900),
             ) as http:
-                async with _http_client(url=url, http_client=http) as streams:
+                async with _http_client(
+                    url=url,
+                    http_client=http,
+                    **_media_streamable_http_options(),
+                ) as streams:
                     if len(streams) < 2:
                         raise RuntimeError("Streamable HTTP transport returned invalid streams")
                     async with ClientSession(streams[0], streams[1]) as session:
