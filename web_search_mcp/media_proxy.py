@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from mcp import ClientSession
@@ -63,6 +65,34 @@ def _serialise_result(result: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _validate_media_path(value: str) -> str:
+    """Restrict upstream file access to explicitly allowed media directories."""
+    candidate = Path(value).expanduser().resolve(strict=True)
+    if not candidate.is_file():
+        raise ValueError("Медиафайл не является обычным файлом.")
+
+    configured = os.getenv("MEDIA_ALLOWED_DIRS", "").strip()
+    if configured:
+        roots = [Path(item.strip()).expanduser().resolve() for item in configured.split(os.pathsep) if item.strip()]
+    else:
+        upload_dir = os.getenv("MEDIA_UPLOAD_DIR", "").strip()
+        default_dir = Path(upload_dir).expanduser() if upload_dir else (
+            Path(tempfile.gettempdir()) / "UnivOl_MCP_Media"
+        )
+        roots = [default_dir.resolve()]
+
+    for root in roots:
+        try:
+            candidate.relative_to(root)
+            return str(candidate)
+        except ValueError:
+            continue
+    raise PermissionError(
+        "Доступ к этому пути запрещён. Добавьте каталог в MEDIA_ALLOWED_DIRS "
+        "или используйте файл, загруженный через защищённый media upload endpoint."
+    )
+
+
 async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
     """Call one tool on the local mov-transcriber-mcp Streamable HTTP endpoint."""
     url = os.getenv("MEDIA_MCP_URL", "http://127.0.0.1:3100/mcp").strip()
@@ -71,6 +101,16 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
             {"_media_mcp_result": True, "text": "Некорректный MEDIA_MCP_URL.", "images": [], "error": True},
             ensure_ascii=False,
         )
+
+    if "file_path" in arguments:
+        try:
+            arguments = dict(arguments)
+            arguments["file_path"] = _validate_media_path(str(arguments["file_path"]))
+        except Exception as exc:
+            return json.dumps(
+                {"_media_mcp_result": True, "text": f"Недопустимый путь к медиафайлу: {exc}", "images": [], "error": True},
+                ensure_ascii=False,
+            )
 
     headers: dict[str, str] = {}
     token = os.getenv("MEDIA_MCP_HEADERS", "").strip()
