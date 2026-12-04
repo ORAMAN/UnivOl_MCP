@@ -4,8 +4,8 @@ import socket
 
 import pytest
 
-from web_search_mcp import server as server_module
 from web_search_mcp import media_proxy
+from web_search_mcp import server as server_module
 from web_search_mcp.media_proxy import (
     _extract_video_frames,
     _serialise_result,
