@@ -14,6 +14,11 @@ MCP-сервер для локальных AI-приложений и модел
 | `web_search_and_read` | Поиск и чтение нескольких найденных страниц за один вызов |
 | `web_fetch_many` | Чтение до пяти заданных URL за один вызов |
 | `news_search` | Поиск новостей с источниками и датами публикации |
+| media_check_setup | Проверка локального FFmpeg, FFprobe и Whisper |
+| media_get_video_metadata | Метаданные аудио- и видеофайлов |
+| media_transcribe_media | Распознавание речи из аудио/видео с таймкодами |
+| media_extract_video_frames | Извлечение кадров с передачей изображений модели |
+| media_analyze_video | Синхронный текст/аудиоуровни/кадры для анализа видео |
 
 Поиск выполняется библиотекой [DDGS](https://github.com/deedy5/ddgs), а извлечение содержимого — [Trafilatura](https://github.com/adbar/trafilatura). Для страниц, контент которых формируется на стороне клиента, используется [Playwright](https://playwright.dev/python/) с Chromium. Отдельный API-ключ поисковой системы не требуется.
 
@@ -63,6 +68,53 @@ Playwright запускает обычный Chromium, а не stealth-брау�
 ```
 
 Переменная `MCP_TRANSPORT` должна иметь значение `stdio` для этого режима.
+
+## Локальная обработка аудио и видео (mov-transcriber-mcp)
+
+UnivOl_MCP может публиковать инструменты существующего проекта
+[mov-transcriber-mcp](https://github.com/truenorthoriginal/mov-transcriber-mcp)
+через тот же MCP endpoint. Это прокси: исходный Node.js сервер выполняет FFmpeg/Whisper,
+а UnivOl передаёт его инструменты Ollama-клиентам.
+
+### Установка на Windows
+
+1. Установи Node.js 18+ и Git for Windows.
+2. Запусти install_media.bat. Он клонирует исходный проект в media_server,
+   устанавливает npm-зависимости, собирает сервер и применяет небольшую локальную
+   адаптацию which → where.exe для Windows. Сам сторонний репозиторий не изменяется.
+3. Установи FFmpeg: winget install -e --id Gyan.FFmpeg. Проверь, что доступны
+   команды ffmpeg и ffprobe.
+4. Скачай Windows x64 whisper-cli.exe и необходимые DLL из
+   [официальных релизов whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases).
+   Помести их в tools\whisper\ (либо добавь whisper-cli.exe в PATH).
+5. Запусти start_media.bat. При первом распознавании сервер загрузит модель Whisper
+   base в media_server\models. Можно задать другую модель через вызов инструмента.
+
+Upstream mov-transcriber слушает 0.0.0.0, поэтому правило firewall_add_rule.bat
+блокирует входящие LAN-подключения к TCP/3100. UnivOl подключается к нему через
+127.0.0.1:3100. Клиенты должны обращаться к UnivOl на TCP/8765, а не к Node endpoint.
+
+### Загрузка файлов с Android / другого компьютера
+
+Для передачи файлов, физически находящихся на телефоне, UnivOl запускает отдельный
+HTTP upload endpoint на TCP/8766. Он включается только при заданном
+MEDIA_UPLOAD_TOKEN длиной не менее 20 символов в .env. Токен передаётся
+в заголовке Bearer, допустимые расширения проверяются, размер ограничен
+MEDIA_UPLOAD_MAX_MB (по умолчанию 512 МБ), а временные загрузки удаляются
+по истечении MEDIA_UPLOAD_RETENTION_HOURS.
+
+Добавь в .env значения из .env.example, замени токен на длинную случайную строку
+и запусти firewall_add_rule.bat от имени администратора. В OLLamaLETA-MCP/MCP.json
+укажи тот же токен и LAN URL загрузки http://192.168.1.140:8766/upload.
+
+### Ограничения исходного mov-transcriber-mcp
+
+- Whisper распознаёт речь и выдаёт сегменты с временными отметками; это не полноценная
+  классификация музыки, эмоций или всех звуковых событий.
+- analyze_video возвращает выборочные кадры, а не каждый кадр видео. Ollama Vision-модель
+  описывает переданные изображения и сопоставляет их с транскриптом.
+- Для аудиофайла без видеодорожки используй media_transcribe_media, не media_analyze_video.
+- Загруженная с телефона временная копия хранится в каталоге загрузок до автоматической очистки.
 
 ## Подключение к MCP-клиенту
 
