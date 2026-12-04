@@ -11,6 +11,8 @@ if errorlevel 1 (
 )
 
 netsh advfirewall firewall delete rule name="WEB_Search_MCP_Streamable_HTTP"
+netsh advfirewall firewall delete rule name="UnivOl_MCP_Media_Upload"
+netsh advfirewall firewall delete rule name="Mov_Transcriber_MCP_Block_LAN"
 if errorlevel 1 (
     echo [WARN] Правило не найдено или не удалось удалить.
     pause
