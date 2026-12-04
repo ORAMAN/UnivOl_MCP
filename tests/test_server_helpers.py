@@ -4,7 +4,16 @@ import socket
 
 import pytest
 
+from web_search_mcp import media_proxy
 from web_search_mcp import server as server_module
+from web_search_mcp.media_proxy import (
+    _extract_video_frames,
+    _format_exception,
+    _media_max_sse_event_size,
+    _media_streamable_http_options,
+    _serialise_result,
+    _validate_media_path,
+)
 from web_search_mcp.server import (
     PAGE_ASSIST_CHROME_ORIGIN,
     _bounded_int,
@@ -176,3 +185,183 @@ def test_extract_page_can_disable_javascript_fallback(
 
     with pytest.raises(ValueError, match="enable render_js"):
         server_module._extract_page(url, render_js=False)
+
+
+
+def test_media_proxy_only_allows_files_inside_configured_root(tmp_path, monkeypatch):
+    allowed = tmp_path / "uploads"
+    allowed.mkdir()
+    media = allowed / "sample.mp4"
+    media.write_bytes(b"video")
+    forbidden = tmp_path / "private.txt"
+    forbidden.write_text("secret", encoding="utf-8")
+    monkeypatch.setenv("MEDIA_UPLOAD_DIR", str(allowed))
+    monkeypatch.delenv("MEDIA_ALLOWED_DIRS", raising=False)
+
+    assert _validate_media_path(str(media)) == str(media.resolve())
+    with pytest.raises(PermissionError, match="Доступ к этому пути запрещён"):
+        _validate_media_path(str(forbidden))
+
+
+def test_media_proxy_preserves_image_blocks_for_ollama():
+    import json
+    from types import SimpleNamespace
+
+    result = SimpleNamespace(
+        content=[
+            SimpleNamespace(type="text", text="Transcript"),
+            SimpleNamespace(type="image", data="aGVsbG8=", mimeType="image/jpeg"),
+        ],
+        isError=False,
+    )
+    payload = json.loads(_serialise_result(result))
+
+    assert payload["_media_mcp_result"] is True
+    assert payload["text"] == "Transcript"
+    assert payload["images"] == [{"data": "aGVsbG8=", "mimeType": "image/jpeg"}]
+
+
+
+def test_media_proxy_extracts_more_than_twenty_frames_with_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import json
+
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_call_media_tool(name: str, arguments: dict) -> str:
+        calls.append((name, arguments))
+        if name == "get_video_metadata":
+            return json.dumps(
+                {
+                    "_media_mcp_result": True,
+                    "text": json.dumps({"durationSeconds": 120.0}),
+                    "images": [],
+                }
+            )
+        return json.dumps(
+            {"_media_mcp_result": True, "text": "frames extracted", "images": []}
+        )
+
+    monkeypatch.setattr(media_proxy, "call_media_tool", fake_call_media_tool)
+
+    result = asyncio.run(_extract_video_frames("/media/sample.mp4", count=60))
+
+    assert json.loads(result)["text"] == "frames extracted"
+    assert calls[0][0] == "get_video_metadata"
+    assert calls[1][0] == "extract_video_frames"
+    assert "count" not in calls[1][1]
+    timestamps = calls[1][1]["timestamps"]
+    assert len(timestamps) == 60
+    assert timestamps[0] == pytest.approx(120.0 / 61)
+    assert timestamps[-1] == pytest.approx(120.0 * 60 / 61)
+
+
+def test_media_proxy_keeps_small_frame_count_as_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_call_media_tool(name: str, arguments: dict) -> str:
+        calls.append((name, arguments))
+        return '{"_media_mcp_result":true,"text":"ok","images":[]}'
+
+    monkeypatch.setattr(media_proxy, "call_media_tool", fake_call_media_tool)
+
+    asyncio.run(_extract_video_frames("/media/sample.mp4", count=20))
+
+    assert calls == [
+        ("extract_video_frames", {"file_path": "/media/sample.mp4", "count": 20})
+    ]
+
+
+def test_media_proxy_reports_nested_connection_errors() -> None:
+    error = ExceptionGroup(
+        "unhandled errors in a TaskGroup",
+        [OSError("All connection attempts failed")],
+    )
+
+    formatted = _format_exception(error)
+
+    assert "ExceptionGroup" in formatted
+    assert "OSError: All connection attempts failed" in formatted
+
+
+def test_media_sse_event_size_defaults_to_bounded_64_mib(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MEDIA_MAX_SSE_EVENT_SIZE", raising=False)
+
+    assert _media_max_sse_event_size() == 64 * 1024 * 1024
+
+
+@pytest.mark.parametrize("value", ["invalid", "1024", "9999999999"])
+def test_media_sse_event_size_rejects_invalid_or_unbounded_values(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+) -> None:
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", value)
+
+    assert _media_max_sse_event_size() == 64 * 1024 * 1024
+
+
+def test_media_streamable_http_options_are_enabled_only_for_sdk_v2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", True)
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", str(32 * 1024 * 1024))
+    assert _media_streamable_http_options() == {
+        "max_sse_event_size": 32 * 1024 * 1024
+    }
+
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", False)
+    assert _media_streamable_http_options() == {}
+
+
+def test_media_proxy_passes_event_size_limit_to_streamable_http_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    captured: dict = {}
+
+    @asynccontextmanager
+    async def fake_http_client(**kwargs):
+        captured.update(kwargs)
+        yield (object(), object())
+
+    class FakeSession:
+        def __init__(self, read_stream, write_stream):
+            self.read_stream = read_stream
+            self.write_stream = write_stream
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def initialize(self):
+            return None
+
+        async def call_tool(self, tool_name, arguments):
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="backend ready")],
+                structuredContent=None,
+                isError=False,
+            )
+
+    monkeypatch.setattr(media_proxy, "_MCP_SDK_V2", True)
+    monkeypatch.setattr(media_proxy, "_http_client", fake_http_client)
+    monkeypatch.setattr(media_proxy, "ClientSession", FakeSession)
+    monkeypatch.setenv("MEDIA_MAX_SSE_EVENT_SIZE", str(64 * 1024 * 1024))
+
+    result = asyncio.run(media_proxy.call_media_tool("check_setup", {}))
+
+    assert captured["url"] == "http://127.0.0.1:3100/mcp"
+    assert captured["max_sse_event_size"] == 64 * 1024 * 1024
+    assert '"text": "backend ready"' in result
+

@@ -2,7 +2,7 @@ name: Python CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -37,3 +37,27 @@ jobs:
 
       - name: Check code style
         run: python -m ruff check .
+
+  media-backend-windows:
+    name: mov-transcriber-mcp / Windows build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Clone upstream mov-transcriber-mcp
+        run: git clone --depth 1 https://github.com/truenorthoriginal/mov-transcriber-mcp.git media_server
+
+      - name: Apply Windows compatibility patch
+        run: node scripts/patch_mov_transcriber_windows.mjs
+
+      - name: Install upstream dependencies
+        run: npm ci --prefix media_server
+
+      - name: Build mov-transcriber-mcp
+        run: npm run build --prefix media_server
