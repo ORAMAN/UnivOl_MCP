@@ -30,7 +30,7 @@ if errorlevel 1 (
 echo [INFO] Node: 
 node --version
 echo [INFO] npm:
-npm --version
+call npm --version
 
 if not exist "media_server\package.json" (
     if exist "media_server" rmdir /s /q "media_server"
