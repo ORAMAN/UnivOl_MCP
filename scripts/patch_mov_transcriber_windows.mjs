@@ -12,29 +12,31 @@ if (start < 0 || end < 0) {
     throw new Error("Could not locate findWhisperBinary() in upstream src/transcribe.ts");
   }
 } else {
-  const replacement = String.raw\`async function findWhisperBinary(): Promise<string> {
-  const configured = process.env.WHISPER_BINARY_PATH?.trim();
-  if (configured) {
-    if (existsSync(configured)) return configured;
-    throw new Error(\`WHISPER_BINARY_PATH does not exist: \${configured}\`);
-  }
-
-  const candidates = ["whisper-cli", "whisper", "whisper-cpp"];
-  const locator = process.platform === "win32" ? "where.exe" : "which";
-  for (const bin of candidates) {
-    try {
-      const { stdout } = await execFileAsync(locator, [bin]);
-      const found = stdout.split(/\\\\r?\\\\n/).map((value) => value.trim()).find(Boolean);
-      if (found) return process.platform === "win32" ? found : bin;
-    } catch {
-      // not found
-    }
-  }
-  throw new Error(
-    "whisper-cli not found. Install whisper.cpp and add whisper-cli to PATH, " +
-      "or set WHISPER_BINARY_PATH to the full path of whisper-cli.exe."
-  );
-}\`;
+  const replacement = [
+    "async function findWhisperBinary(): Promise<string> {",
+    "  const configured = process.env.WHISPER_BINARY_PATH?.trim();",
+    "  if (configured) {",
+    "    if (existsSync(configured)) return configured;",
+    "    throw new Error('WHISPER_BINARY_PATH does not exist: ' + configured);",
+    "  }",
+    "",
+    '  const candidates = ["whisper-cli", "whisper", "whisper-cpp"];',
+    '  const locator = process.platform === "win32" ? "where.exe" : "which";',
+    "  for (const bin of candidates) {",
+    "    try {",
+    "      const { stdout } = await execFileAsync(locator, [bin]);",
+    "      const found = stdout.split(/\\r?\\n/).map((value) => value.trim()).find(Boolean);",
+    '      if (found) return process.platform === "win32" ? found : bin;',
+    "    } catch {",
+    "      // not found",
+    "    }",
+    "  }",
+    "  throw new Error(",
+    '    "whisper-cli not found. Install whisper.cpp and add whisper-cli to PATH, " +',
+    '      "or set WHISPER_BINARY_PATH to the full path of whisper-cli.exe."',
+    "  );",
+    "}",
+  ].join("\n");
   transcribe = transcribe.slice(0, start) + replacement + transcribe.slice(end + 2);
   await writeFile(transcribeUrl, transcribe, "utf8");
 }
@@ -46,8 +48,8 @@ setup = setup.replace(
 );
 setup = setup.replace(
   '    await execFileAsync("which", [name]);',
-  '    if (name === "whisper-cli" && process.env.WHISPER_BINARY_PATH) return existsSync(process.env.WHISPER_BINARY_PATH);\\n' +
-  '    const locator = process.platform === "win32" ? "where.exe" : "which";\\n' +
+  '    if (name === "whisper-cli" && process.env.WHISPER_BINARY_PATH) return existsSync(process.env.WHISPER_BINARY_PATH);\n' +
+  '    const locator = process.platform === "win32" ? "where.exe" : "which";\n' +
   '    await execFileAsync(locator, [name]);'
 );
 if (!setup.includes('process.platform === "win32" ? "where.exe" : "which"')) {
