@@ -26,6 +26,8 @@ echo WEB_Search_MCP - Streamable HTTP
 echo ============================================================
 echo Listen address: 0.0.0.0:%MCP_PORT%
 echo LAN MCP endpoint: http://192.168.1.140:%MCP_PORT%/mcp
+echo Media upload:     http://192.168.1.140:8766/upload (token required)
+echo Media backend:    http://127.0.0.1:3100/mcp (local proxy only)
 echo Local endpoint:   http://127.0.0.1:%MCP_PORT%/mcp
 echo Allowed Host:     192.168.1.140:*
 echo.
@@ -33,7 +35,9 @@ echo ВАЖНО:
 echo 1. Для первого запуска выполни firewall_add_rule.bat от имени администратора.
 echo 2. IP 192.168.1.140 должен быть назначен этому компьютеру.
 echo 3. Если IP изменился, исправь MCP_ALLOWED_HOSTS в этом BAT-файле.
-echo 4. Не публикуй сервер напрямую в интернет.
+echo 4. Перед загрузкой файлов настрой MEDIA_UPLOAD_TOKEN в .env.
+echo 5. Для обработки видео отдельно запусти start_media.bat.
+echo 6. Не открывай TCP/3100 для LAN и не публикуй MCP в Интернет.
 echo.
 echo Для остановки нажми Ctrl+C.
 echo ============================================================
