@@ -5,6 +5,7 @@ import socket
 import pytest
 
 from web_search_mcp import server as server_module
+from web_search_mcp.media_proxy import _serialise_result, _validate_media_path
 from web_search_mcp.server import (
     PAGE_ASSIST_CHROME_ORIGIN,
     _bounded_int,
@@ -176,3 +177,37 @@ def test_extract_page_can_disable_javascript_fallback(
 
     with pytest.raises(ValueError, match="enable render_js"):
         server_module._extract_page(url, render_js=False)
+
+
+
+def test_media_proxy_only_allows_files_inside_configured_root(tmp_path, monkeypatch):
+    allowed = tmp_path / "uploads"
+    allowed.mkdir()
+    media = allowed / "sample.mp4"
+    media.write_bytes(b"video")
+    forbidden = tmp_path / "private.txt"
+    forbidden.write_text("secret", encoding="utf-8")
+    monkeypatch.setenv("MEDIA_UPLOAD_DIR", str(allowed))
+    monkeypatch.delenv("MEDIA_ALLOWED_DIRS", raising=False)
+
+    assert _validate_media_path(str(media)) == str(media.resolve())
+    with pytest.raises(PermissionError, match="Доступ к этому пути запрещён"):
+        _validate_media_path(str(forbidden))
+
+
+def test_media_proxy_preserves_image_blocks_for_ollamლეta():
+    import json
+    from types import SimpleNamespace
+
+    result = SimpleNamespace(
+        content=[
+            SimpleNamespace(type="text", text="Transcript"),
+            SimpleNamespace(type="image", data="aGVsbG8=", mimeType="image/jpeg"),
+        ],
+        isError=False,
+    )
+    payload = json.loads(_serialise_result(result))
+
+    assert payload["_media_mcp_result"] is True
+    assert payload["text"] == "Transcript"
+    assert payload["images"] == [{"data": "aGVsbG8=", "mimeType": "image/jpeg"}]
