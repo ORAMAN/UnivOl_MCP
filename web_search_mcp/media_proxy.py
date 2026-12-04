@@ -65,6 +65,15 @@ def _serialise_result(result: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _format_exception(exc: Exception) -> str:
+    """Include leaf exceptions hidden inside AnyIO/asyncio ExceptionGroup."""
+    nested = getattr(exc, "exceptions", None)
+    if nested:
+        details = "; ".join(_format_exception(item) for item in nested)
+        return f"{type(exc).__name__}: {exc} [вложенные ошибки: {details}]"
+    return f"{type(exc).__name__}: {exc}"
+
+
 def _validate_media_path(value: str) -> str:
     """Restrict upstream file access to explicitly allowed media directories."""
     candidate = Path(value).expanduser().resolve(strict=True)
@@ -160,12 +169,14 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
         return _serialise_result(result)
     except Exception as exc:
         log.exception("mov-transcriber-mcp call failed: %s", tool_name)
+        error_details = _format_exception(exc)
         return json.dumps(
             {
                 "_media_mcp_result": True,
                 "text": (
-                    f"Ошибка подключения к mov-transcriber-mcp: {type(exc).__name__}: {exc}. "
-                    "Проверьте, что start_media.bat запущен и MEDIA_MCP_URL доступен."
+                    f"Ошибка подключения к mov-transcriber-mcp: {error_details}. "
+                    "Проверьте, что start_media.bat запущен, отвечает на /health "
+                    "по адресу MEDIA_MCP_URL и использует тот же порт."
                 ),
                 "images": [],
                 "error": True,
