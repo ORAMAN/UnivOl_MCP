@@ -24,7 +24,6 @@ def _serialise_result(result: Any) -> str:
     """Preserve text and image blocks in a JSON envelope understood by OLLamaLETA."""
     text_parts: list[str] = []
     images: list[dict[str, str]] = []
-    image_limit = max(1, int(os.getenv("MEDIA_MAX_IMAGES", "20")))
     max_image_bytes = max(256_000, int(os.getenv("MEDIA_MAX_IMAGE_BYTES", "24000000")))
     used_image_bytes = 0
 
@@ -35,7 +34,7 @@ def _serialise_result(result: Any) -> str:
         elif kind == "image":
             data = getattr(item, "data", None)
             mime_type = getattr(item, "mimeType", None) or getattr(item, "mime_type", None)
-            if not data or not mime_type or len(images) >= image_limit:
+            if not data or not mime_type:
                 continue
             estimated_bytes = (len(data) * 3) // 4
             if used_image_bytes + estimated_bytes > max_image_bytes:
