@@ -334,6 +334,10 @@ def test_media_proxy_passes_event_size_limit_to_streamable_http_client(
         yield (object(), object())
 
     class FakeSession:
+        def __init__(self, read_stream, write_stream):
+            self.read_stream = read_stream
+            self.write_stream = write_stream
+
         async def __aenter__(self):
             return self
 
