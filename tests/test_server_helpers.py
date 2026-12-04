@@ -195,7 +195,7 @@ def test_media_proxy_only_allows_files_inside_configured_root(tmp_path, monkeypa
         _validate_media_path(str(forbidden))
 
 
-def test_media_proxy_preserves_image_blocks_for_ollamლეta():
+def test_media_proxy_preserves_image_blocks_for_ollama():
     import json
     from types import SimpleNamespace
 
