@@ -5,7 +5,12 @@ import socket
 import pytest
 
 from web_search_mcp import server as server_module
-from web_search_mcp.media_proxy import _serialise_result, _validate_media_path
+from web_search_mcp import media_proxy
+from web_search_mcp.media_proxy import (
+    _extract_video_frames,
+    _serialise_result,
+    _validate_media_path,
+)
 from web_search_mcp.server import (
     PAGE_ASSIST_CHROME_ORIGIN,
     _bounded_int,
@@ -211,3 +216,60 @@ def test_media_proxy_preserves_image_blocks_for_ollama():
     assert payload["_media_mcp_result"] is True
     assert payload["text"] == "Transcript"
     assert payload["images"] == [{"data": "aGVsbG8=", "mimeType": "image/jpeg"}]
+
+
+
+def test_media_proxy_extracts_more_than_twenty_frames_with_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import json
+
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_call_media_tool(name: str, arguments: dict) -> str:
+        calls.append((name, arguments))
+        if name == "get_video_metadata":
+            return json.dumps(
+                {
+                    "_media_mcp_result": True,
+                    "text": json.dumps({"durationSeconds": 120.0}),
+                    "images": [],
+                }
+            )
+        return json.dumps(
+            {"_media_mcp_result": True, "text": "frames extracted", "images": []}
+        )
+
+    monkeypatch.setattr(media_proxy, "call_media_tool", fake_call_media_tool)
+
+    result = asyncio.run(_extract_video_frames("/media/sample.mp4", count=60))
+
+    assert json.loads(result)["text"] == "frames extracted"
+    assert calls[0][0] == "get_video_metadata"
+    assert calls[1][0] == "extract_video_frames"
+    assert "count" not in calls[1][1]
+    timestamps = calls[1][1]["timestamps"]
+    assert len(timestamps) == 60
+    assert timestamps[0] == pytest.approx(120.0 / 61)
+    assert timestamps[-1] == pytest.approx(120.0 * 60 / 61)
+
+
+def test_media_proxy_keeps_small_frame_count_as_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    calls: list[tuple[str, dict]] = []
+
+    async def fake_call_media_tool(name: str, arguments: dict) -> str:
+        calls.append((name, arguments))
+        return '{"_media_mcp_result":true,"text":"ok","images":[]}'
+
+    monkeypatch.setattr(media_proxy, "call_media_tool", fake_call_media_tool)
+
+    asyncio.run(_extract_video_frames("/media/sample.mp4", count=20))
+
+    assert calls == [
+        ("extract_video_frames", {"file_path": "/media/sample.mp4", "count": 20})
+    ]
