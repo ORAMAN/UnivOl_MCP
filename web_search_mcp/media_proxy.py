@@ -73,7 +73,11 @@ def _validate_media_path(value: str) -> str:
 
     configured = os.getenv("MEDIA_ALLOWED_DIRS", "").strip()
     if configured:
-        roots = [Path(item.strip()).expanduser().resolve() for item in configured.split(os.pathsep) if item.strip()]
+        roots = [
+            Path(item.strip()).expanduser().resolve()
+            for item in configured.split(os.pathsep)
+            if item.strip()
+        ]
     else:
         upload_dir = os.getenv("MEDIA_UPLOAD_DIR", "").strip()
         default_dir = Path(upload_dir).expanduser() if upload_dir else (
@@ -98,7 +102,12 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
     url = os.getenv("MEDIA_MCP_URL", "http://127.0.0.1:3100/mcp").strip()
     if not url.startswith(("http://", "https://")):
         return json.dumps(
-            {"_media_mcp_result": True, "text": "Некорректный MEDIA_MCP_URL.", "images": [], "error": True},
+            {
+                "_media_mcp_result": True,
+                "text": "Некорректный MEDIA_MCP_URL.",
+                "images": [],
+                "error": True,
+            },
             ensure_ascii=False,
         )
 
@@ -108,7 +117,12 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
             arguments["file_path"] = _validate_media_path(str(arguments["file_path"]))
         except Exception as exc:
             return json.dumps(
-                {"_media_mcp_result": True, "text": f"Недопустимый путь к медиафайлу: {exc}", "images": [], "error": True},
+                {
+                    "_media_mcp_result": True,
+                    "text": f"Недопустимый путь к медиафайлу: {exc}",
+                    "images": [],
+                    "error": True,
+                },
                 ensure_ascii=False,
             )
 
