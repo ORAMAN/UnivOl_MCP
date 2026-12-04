@@ -10,15 +10,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-netsh advfirewall firewall delete rule name="WEB_Search_MCP_Streamable_HTTP"
-netsh advfirewall firewall delete rule name="UnivOl_MCP_Media_Upload"
-netsh advfirewall firewall delete rule name="Mov_Transcriber_MCP_Block_LAN"
-if errorlevel 1 (
-    echo [WARN] Правило не найдено или не удалось удалить.
-    pause
-    exit /b 1
-)
-
+netsh advfirewall firewall delete rule name="WEB_Search_MCP_Streamable_HTTP" >nul 2>&1
+netsh advfirewall firewall delete rule name="UnivOl_MCP_Media_Upload" >nul 2>&1
+netsh advfirewall firewall delete rule name="Mov_Transcriber_MCP_Block_LAN" >nul 2>&1
 echo [OK] Правило WEB_Search_MCP удалено.
 pause
 exit /b 0
