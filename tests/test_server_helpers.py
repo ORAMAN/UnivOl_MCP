@@ -8,6 +8,7 @@ from web_search_mcp import media_proxy
 from web_search_mcp import server as server_module
 from web_search_mcp.media_proxy import (
     _extract_video_frames,
+    _format_exception,
     _serialise_result,
     _validate_media_path,
 )
@@ -273,3 +274,16 @@ def test_media_proxy_keeps_small_frame_count_as_count(
     assert calls == [
         ("extract_video_frames", {"file_path": "/media/sample.mp4", "count": 20})
     ]
+
+
+def test_media_proxy_reports_nested_connection_errors() -> None:
+    error = ExceptionGroup(
+        "unhandled errors in a TaskGroup",
+        [OSError("All connection attempts failed")],
+    )
+
+    formatted = _format_exception(error)
+
+    assert "ExceptionGroup" in formatted
+    assert "OSError: All connection attempts failed" in formatted
+
