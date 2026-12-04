@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -33,10 +33,10 @@ def _upload_directory() -> Path:
 
 
 def _cleanup_old_uploads(directory: Path, retention_hours: int = 24) -> None:
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=retention_hours)
+    cutoff = datetime.now(UTC) - timedelta(hours=retention_hours)
     for item in directory.iterdir():
         try:
-            if item.is_file() and datetime.fromtimestamp(item.stat().st_mtime, timezone.utc) < cutoff:
+            if item.is_file() and datetime.fromtimestamp(item.stat().st_mtime, UTC) < cutoff:
                 item.unlink(missing_ok=True)
         except OSError:
             log.warning("Could not remove expired media upload: %s", item)
@@ -47,7 +47,8 @@ def start_media_upload_server() -> ThreadingHTTPServer | None:
     token = os.getenv("MEDIA_UPLOAD_TOKEN", "").strip()
     if len(token) < 20:
         log.warning(
-            "Media upload is disabled: set MEDIA_UPLOAD_TOKEN to a random value of at least 20 characters."
+            "Media upload is disabled: set MEDIA_UPLOAD_TOKEN to a random value "
+            "of at least 20 characters."
         )
         return None
 
@@ -156,5 +157,10 @@ def start_media_upload_server() -> ThreadingHTTPServer | None:
         name="media-upload-cleanup",
         daemon=True,
     ).start()
-    log.info("Media upload endpoint: http://%s:%s/upload (max %.0f MB)", host, port, max_bytes / 1024 / 1024)
+    log.info(
+        "Media upload endpoint: http://%s:%s/upload (max %.0f MB)",
+        host,
+        port,
+        max_bytes / 1024 / 1024,
+    )
     return httpd
