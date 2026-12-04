@@ -7,8 +7,8 @@ import os
 import re
 import socket
 from collections.abc import Iterable
-from typing import Any
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
