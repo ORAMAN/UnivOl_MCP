@@ -38,3 +38,9 @@ dist/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+
+# Downloaded third-party media backend and local Whisper binaries/models
+media_server/
+tools/whisper/
+media_uploads/
