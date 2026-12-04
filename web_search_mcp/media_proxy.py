@@ -24,8 +24,8 @@ def _serialise_result(result: Any) -> str:
     """Preserve text and image blocks in a JSON envelope understood by OLLamaLETA."""
     text_parts: list[str] = []
     images: list[dict[str, str]] = []
-    image_limit = max(1, int(os.getenv("MEDIA_MAX_IMAGES", "8")))
-    max_image_bytes = max(256_000, int(os.getenv("MEDIA_MAX_IMAGE_BYTES", "12000000")))
+    image_limit = max(1, int(os.getenv("MEDIA_MAX_IMAGES", "20")))
+    max_image_bytes = max(256_000, int(os.getenv("MEDIA_MAX_IMAGE_BYTES", "24000000")))
     used_image_bytes = 0
 
     for item in getattr(result, "content", []) or []:
