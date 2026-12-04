@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -144,5 +145,16 @@ def start_media_upload_server() -> ThreadingHTTPServer | None:
         daemon=True,
     )
     thread.start()
+
+    def cleanup_loop() -> None:
+        while True:
+            time.sleep(3600)
+            _cleanup_old_uploads(directory, retention_hours)
+
+    threading.Thread(
+        target=cleanup_loop,
+        name="media-upload-cleanup",
+        daemon=True,
+    ).start()
     log.info("Media upload endpoint: http://%s:%s/upload (max %.0f MB)", host, port, max_bytes / 1024 / 1024)
     return httpd
