@@ -52,6 +52,40 @@ if defined WHISPER_BINARY_PATH (
 if not exist "%WHISPER_MODELS_DIR%" mkdir "%WHISPER_MODELS_DIR%"
 set "PORT=3100"
 
+REM Do not start a second instance if mov-transcriber is already listening.
+set "PORT_CHECK_FILE=%TEMP%\mov_transcriber_port_check.txt"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+ "$listener = Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $listener) { exit 2 }; " ^
+ "$process = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $listener.OwningProcess); " ^
+ "$req = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:%PORT%/health'); $req.Timeout = 3000; " ^
+ "try { $resp = $req.GetResponse() } catch [System.Net.WebException] { $resp = $_.Exception.Response }; " ^
+ "if ($resp) { $reader = New-Object System.IO.StreamReader($resp.GetResponseStream()); $body = $reader.ReadToEnd(); $resp.Close(); " ^
+ "if ($body -match '""status""\s*:\s*""(healthy|degraded)""') { Write-Output ('MOV_TRANSCRIBER_ALREADY_RUNNING: ' + $body); exit 0 } }; " ^
+ "if ($process) { Write-Output ('PORT_3100_IN_USE: ' + $process.Name + ' PID=' + $process.ProcessId + ' ' + $process.CommandLine) } else { Write-Output 'PORT_3100_IN_USE: unknown process' }; exit 1" > "%PORT_CHECK_FILE%" 2>&1
+set "PORT_CHECK=%ERRORLEVEL%"
+
+if "%PORT_CHECK%"=="0" (
+    echo [INFO] mov-transcriber-mcp уже запущен и отвечает на /health.
+    type "%PORT_CHECK_FILE%"
+    echo.
+    echo Второй экземпляр не требуется. UnivOl_MCP может использовать текущий сервер.
+    del "%PORT_CHECK_FILE%" >nul 2>&1
+    pause
+    exit /b 0
+)
+
+if "%PORT_CHECK%"=="1" (
+    echo [ERROR] TCP/%PORT% занят, но это не подтверждённый экземпляр mov-transcriber-mcp.
+    type "%PORT_CHECK_FILE%"
+    echo.
+    echo Проверь процесс-владелец порта и освободи TCP/%PORT% перед запуском.
+    del "%PORT_CHECK_FILE%" >nul 2>&1
+    pause
+    exit /b 1
+)
+
+del "%PORT_CHECK_FILE%" >nul 2>&1
+
 echo.
 echo ============================================================
 echo mov-transcriber-mcp - Streamable HTTP
