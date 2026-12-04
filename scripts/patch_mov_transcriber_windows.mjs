@@ -4,12 +4,12 @@ const root = new URL("../media_server/", import.meta.url);
 const transcribeUrl = new URL("src/transcribe.ts", root);
 const setupUrl = new URL("src/setup.ts", root);
 
-let transcribe = await readFile(transcribeUrl, "utf8");
+let transcribe = (await readFile(transcribeUrl, "utf8")).replace(/\r\n/g, "\n");
 const start = transcribe.indexOf("async function findWhisperBinary(): Promise<string> {");
-const end = transcribe.indexOf("\n}\n\nfunction findModelPath", start);
-if (start < 0 || end < 0) {
+const nextFunction = transcribe.indexOf("function findModelPath", start);
+if (start < 0 || nextFunction < 0) {
   if (!transcribe.includes("WHISPER_BINARY_PATH")) {
-    throw new Error("Could not locate findWhisperBinary() in upstream src/transcribe.ts");
+    throw new Error("Could not locate findWhisperBinary()/findModelPath() in upstream src/transcribe.ts");
   }
 } else {
   const replacement = [
@@ -37,11 +37,11 @@ if (start < 0 || end < 0) {
     "  );",
     "}",
   ].join("\n");
-  transcribe = transcribe.slice(0, start) + replacement + transcribe.slice(end + 2);
+  transcribe = transcribe.slice(0, start) + replacement + "\n\n" + transcribe.slice(nextFunction);
   await writeFile(transcribeUrl, transcribe, "utf8");
 }
 
-let setup = await readFile(setupUrl, "utf8");
+let setup = (await readFile(setupUrl, "utf8")).replace(/\r\n/g, "\n");
 setup = setup.replace(
   'const MODELS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "models");',
   'const MODELS_DIR = process.env.WHISPER_MODELS_DIR || join(dirname(fileURLToPath(import.meta.url)), "..", "models");'
