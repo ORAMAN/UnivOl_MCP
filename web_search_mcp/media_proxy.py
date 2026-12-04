@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -173,6 +174,59 @@ async def call_media_tool(tool_name: str, arguments: dict[str, Any]) -> str:
         )
 
 
+def _media_error(message: str) -> str:
+    return json.dumps(
+        {
+            "_media_mcp_result": True,
+            "text": message,
+            "images": [],
+            "error": True,
+        },
+        ensure_ascii=False,
+    )
+
+
+async def _extract_video_frames(
+    file_path: str,
+    count: int = 4,
+    timestamps: list[float] | None = None,
+) -> str:
+    """Extract any requested frame count, bypassing the upstream count<=20 schema via timestamps."""
+    args: dict[str, Any] = {"file_path": file_path}
+
+    if timestamps is not None:
+        args["timestamps"] = timestamps
+    elif count > 20:
+        metadata_raw = await call_media_tool(
+            "get_video_metadata", {"file_path": file_path}
+        )
+        try:
+            metadata_payload = json.loads(metadata_raw)
+            if not isinstance(metadata_payload, dict):
+                raise ValueError("metadata response is not an object")
+            if metadata_payload.get("error"):
+                return _media_error(
+                    "Не удалось получить метаданные видео для извлечения кадров: "
+                    + str(metadata_payload.get("text", "ошибка media MCP"))
+                )
+            metadata = json.loads(str(metadata_payload.get("text", "")))
+            duration = float(metadata["durationSeconds"])
+            if not math.isfinite(duration) or duration <= 0:
+                raise ValueError("invalid video duration")
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            return _media_error(
+                "Не удалось определить длительность видео для извлечения "
+                f"{count} кадров: {exc}"
+            )
+
+        interval = duration / (count + 1)
+        args["timestamps"] = [interval * (index + 1) for index in range(count)]
+    else:
+        args["count"] = count
+
+    return await call_media_tool("extract_video_frames", args)
+
+
 def register_media_tools(server: Any) -> None:
     """Register a curated set of media tools on the UnivOl MCP server."""
 
@@ -208,10 +262,7 @@ def register_media_tools(server: Any) -> None:
         timestamps: list[float] | None = None,
     ) -> str:
         """Извлеки кадры из видео как изображения с временными отметками."""
-        args: dict[str, Any] = {"file_path": file_path, "count": count}
-        if timestamps is not None:
-            args["timestamps"] = timestamps
-        return await call_media_tool("extract_video_frames", args)
+        return await _extract_video_frames(file_path, count, timestamps)
 
     @server.tool()
     async def media_analyze_video(
